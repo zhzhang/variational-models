@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "varcourse"
+version = "0.1.0"
+description = "Variational models in ML: an interactive textbook with Claude-graded math exercises and tested reference code."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=1.26",
+  "scipy>=1.11",
+  "torch>=2.2",
+  "matplotlib>=3.8",
+  "fastapi>=0.110",
+  "uvicorn>=0.29",
+  "anthropic>=0.40",
+  "python-dotenv>=1.0",
+  "Markdown>=3.5",
+  "pymdown-extensions>=10.0",
+]
+
+[project.optional-dependencies]
+# MNIST / Fashion-MNIST loaders for the example scripts: `uv sync --extra examples`
+examples = ["torchvision>=0.17"]
+
+[dependency-groups]
+# Installed by default with `uv sync` (uv's default group).
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[project.scripts]
+varcourse = "varcourse.textbook.server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"varcourse.textbook" = ["static/**/*"]
+
+[tool.uv]
+default-groups = ["dev"]
+
+[tool.pytest.ini_options]
+pythonpath = [".", "src"]
+testpaths = ["tests"]
+markers = [
+  "slow: trains a small network for a few seconds (deselect with -m 'not slow')",
+]
