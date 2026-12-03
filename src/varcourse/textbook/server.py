@@ -15,6 +15,14 @@ from pydantic import BaseModel, Field
 from .content import Library
 from .grader import Grader, GraderNotConfigured, GradingFailed
 from .store import Store
+from .tutor import ChatFailed, Tutor
+
+class TextbookStatic(StaticFiles):
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
 
 STATIC = pathlib.Path(__file__).resolve().parent / "static"
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
@@ -25,7 +33,20 @@ class GradeRequest(BaseModel):
     answer: str = Field(max_length=20_000)
 
 
-def create_app(library: Library | None = None, grader: Grader | None = None, store: Store | None = None) -> FastAPI:
+class ChatTurn(BaseModel):
+    role: str
+    content: str = Field(default="", max_length=8_000)
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=8_000)
+    selection: str = Field(default="", max_length=6_000)
+    chapter_id: str | None = None
+    history: list[ChatTurn] = Field(default_factory=list, max_length=16)
+
+
+def create_app(library: Library | None = None, grader: Grader | None = None, store: Store | None = None,
+               tutor: Tutor | None = None) -> FastAPI:
     try:
         from dotenv import load_dotenv
         load_dotenv(REPO_ROOT / ".env")
@@ -34,6 +55,8 @@ def create_app(library: Library | None = None, grader: Grader | None = None, sto
     library = library or Library()
     grader = grader or Grader()
     store = store or Store()
+    if tutor is None:
+        tutor = Tutor(client=grader._client, api_key=grader._api_key, model=grader.model)
     app = FastAPI(title="Variational Models: Interactive Textbook")
 
     @app.get("/api/status")
@@ -85,6 +108,26 @@ def create_app(library: Library | None = None, grader: Grader | None = None, sto
         attempt_id = store.add_attempt(ex.id, req.answer, result)
         return {"attempt_id": attempt_id, **result}
 
+    @app.post("/api/chat")
+    def chat(req: ChatRequest):
+        chapter_md, chapter_title = "", ""
+        if req.chapter_id:
+            try:
+                c = library.chapter(req.chapter_id)
+            except KeyError:
+                raise HTTPException(404, f"no chapter {req.chapter_id!r}")
+            chapter_md, chapter_title = c.tutor_md, c.title
+        try:
+            reply = tutor.ask(
+                req.message, selection=req.selection, chapter_md=chapter_md, chapter_title=chapter_title,
+                history=[t.model_dump() for t in req.history],
+            )
+        except GraderNotConfigured as e:
+            raise HTTPException(503, str(e))
+        except ChatFailed as e:
+            raise HTTPException(502, str(e))
+        return {"reply": reply, "model": tutor.model}
+
     @app.get("/api/exercises/{exercise_id}/attempts")
     def attempts(exercise_id: str):
         return store.attempts(exercise_id)
@@ -107,11 +150,11 @@ def create_app(library: Library | None = None, grader: Grader | None = None, sto
         library.reload()
         return {"chapters": len(library.chapters)}
 
-    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    app.mount("/static", TextbookStatic(directory=STATIC), name="static")
 
     @app.get("/")
     def index():
-        return FileResponse(STATIC / "index.html")
+        return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
 
     return app
 

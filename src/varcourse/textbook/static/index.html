@@ -6,11 +6,11 @@
 <title>Variational Models: Interactive Textbook</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ctext y=%2213%22 font-size=%2214%22%3E%E2%88%AB%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/vendor/katex/katex.min.css">
-<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/style.css?v=2">
 <script defer src="/static/vendor/katex/katex.min.js"></script>
 <script defer src="/static/vendor/katex/auto-render.min.js"></script>
-<script defer src="/static/animations.js"></script>
-<script defer src="/static/app.js"></script>
+<script defer src="/static/animations.js?v=2"></script>
+<script defer src="/static/app.js?v=2"></script>
 </head>
 <body>
 <div class="layout">
@@ -22,6 +22,26 @@
   <main id="main" class="main">
     <div class="loading">Loading...</div>
   </main>
+  <aside id="chat" class="chat" aria-label="Ask about the text">
+    <div class="chat-head">
+      <div>
+        <div class="chat-title">Ask</div>
+        <div id="chat-context" class="chat-context">Highlight a passage, then ask</div>
+      </div>
+      <button id="chat-collapse" type="button" title="Hide chat">Hide</button>
+    </div>
+    <div id="chat-log" class="chat-log"></div>
+    <div id="chat-quote" class="chat-quote" hidden>
+      <p id="chat-quote-text"></p>
+      <button id="chat-quote-clear" type="button" aria-label="Remove highlighted passage">×</button>
+    </div>
+    <form id="chat-form" class="chat-form">
+      <textarea id="chat-input" rows="3" placeholder="Ask about the highlight, or about this chapter. Enter to send."></textarea>
+      <button id="chat-send" class="primary" type="submit">Send</button>
+    </form>
+  </aside>
 </div>
+<button id="chat-reopen" class="chat-reopen" type="button">Ask</button>
+<button id="ask-pop" class="ask-pop" type="button" hidden>Ask about this</button>
 </body>
 </html>

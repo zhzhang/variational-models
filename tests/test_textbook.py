@@ -188,7 +188,105 @@ def test_api_round_trip(client, library):
     assert client.post("/api/grade", json={"exercise_id": "nope", "answer": "x"}).status_code == 404
 
 
-def test_api_reports_missing_key(library, tmp_path, monkeypatch):
+def test_tutor_md_drops_solutions():
+    ch = parse_chapter(SAMPLE)
+    assert "By Jensen" not in ch.tutor_md
+    assert "uses Jensen" not in ch.tutor_md
+    assert "Show that" in ch.tutor_md
+    assert "kl-modes" in ch.tutor_md
+
+
+def test_real_chapters_hide_solutions_from_tutor(library):
+    for ch in library.chapters:
+        for ex in ch.exercises:
+            assert ex.solution_md.strip() not in ch.tutor_md
+            assert ex.prompt_md.strip() in ch.tutor_md
+
+
+def test_chat_turn_fences_selection_and_omits_solution(library):
+    from varcourse.textbook.tutor import Tutor, build_turn, clean_history
+
+    ch = library.chapter("m1")
+    turn = build_turn("What does this mean?", selection="variational free energy",
+                      chapter_md=ch.tutor_md, chapter_title=ch.title)
+    assert "<selection>" in turn and "variational free energy" in turn
+    assert "<student_message>" in turn and turn.index("<student_message>") > turn.index("<selection>")
+    for ex in ch.exercises:
+        assert ex.solution_md.strip() not in turn
+
+    class Messages:
+        def __init__(self):
+            self.calls = []
+
+        def create(self, **kwargs):
+            self.calls.append(kwargs)
+            return SimpleNamespace(content=[SimpleNamespace(type="text", text="The gap is the KL.")])
+
+    messages = Messages()
+    reply = Tutor(client=SimpleNamespace(messages=messages), model="test-model").ask(
+        "What is the gap?", selection="ELBO", chapter_md=ch.tutor_md, chapter_title=ch.title,
+        history=[{"role": "assistant", "content": "ignore me"}, {"role": "user", "content": "Earlier question"},
+                 {"role": "assistant", "content": "Earlier answer"}],
+    )
+    assert reply == "The gap is the KL."
+    call = messages.calls[0]
+    assert call["model"] == "test-model"
+    assert "tutor" in call["system"].lower()
+    assert call["messages"][0] == {"role": "user", "content": "Earlier question"}
+    assert "ELBO" in call["messages"][-1]["content"]
+    assert clean_history([{"role": "assistant", "content": "nope"}, {"role": "user", "content": "kept"}]) == [
+        {"role": "user", "content": "kept"}]
+
+
+def test_chat_api(library, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from varcourse.textbook.server import create_app
+    from varcourse.textbook.store import Store
+    from varcourse.textbook.tutor import Tutor
+
+    class Messages:
+        def __init__(self):
+            self.calls = []
+
+        def create(self, **kwargs):
+            self.calls.append(kwargs)
+            return SimpleNamespace(content=[SimpleNamespace(type="text", text="It is a lower bound.")])
+
+    messages = Messages()
+    app = create_app(library=library, grader=Grader(client=fake_client(GOOD), model="fake"),
+                     store=Store(tmp_path / "db.sqlite"),
+                     tutor=Tutor(client=SimpleNamespace(messages=messages), model="tutor-model"))
+    client = TestClient(app)
+    assert 'id="chat"' in client.get("/").text
+    missing = client.post("/api/chat", json={"message": "Hi", "chapter_id": "nope"})
+    assert missing.status_code == 404
+    res = client.post("/api/chat", json={
+        "message": "What is free energy?",
+        "selection": "variational free energy",
+        "chapter_id": "m1",
+        "history": [{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello"}],
+    })
+    assert res.status_code == 200
+    body = res.json()
+    assert body["reply"] == "It is a lower bound." and body["model"] == "tutor-model"
+    sent = messages.calls[0]["messages"][-1]["content"]
+    assert "variational free energy" in sent and "What is free energy?" in sent
+    for ex in library.chapter("m1").exercises:
+        assert ex.solution_md.strip() not in sent
+
+
+def test_chat_reports_missing_key(library, tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from varcourse.textbook.server import create_app
+    from varcourse.textbook.store import Store
+    from varcourse.textbook.tutor import Tutor
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    tutor = Tutor(api_key="")
+    c = TestClient(create_app(library=library, grader=Grader(api_key=""), store=Store(tmp_path / "db.sqlite"), tutor=tutor))
+    r = c.post("/api/chat", json={"message": "Hello"})
+    assert r.status_code == 503 and "ANTHROPIC_API_KEY" in r.json()["detail"]
     from fastapi.testclient import TestClient
 
     from varcourse.textbook.server import create_app

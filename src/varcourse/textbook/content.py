@@ -75,6 +75,7 @@ class Chapter:
     body_html: str
     exercises: list[Exercise] = field(default_factory=list)
     animations: list[str] = field(default_factory=list)
+    tutor_md: str = ""
 
 
 def render_markdown(text: str) -> str:
@@ -136,8 +137,25 @@ def _code_lab_html(meta: dict) -> str:
     return "\n".join(parts)
 
 
+def _student_facing(body: str) -> str:
+    """Chapter markdown with graded solutions and rubrics removed, for the tutor."""
+
+    def repl(match):
+        kind, name, inner = match.group(1), match.group(2), match.group(3)
+        if kind != "exercise":
+            return match.group(0)
+        head, *rest = _SECTION.split(inner)
+        sections = dict(zip(rest[::2], (s.strip() for s in rest[1::2])))
+        prompt = sections.get("prompt", "").strip()
+        kept = head.strip()
+        return f"::: exercise {name}\n{kept}\n--- prompt\n{prompt}\n:::\n"
+
+    return _BLOCK.sub(repl, body)
+
+
 def parse_chapter(text: str, order: int = 0) -> Chapter:
     meta, body = _parse_front_matter(text)
+    tutor_md = _student_facing(body)
     chapter_id = meta.get("id") or f"ch{order}"
     exercises: list[Exercise] = []
     animations: list[str] = []
@@ -166,7 +184,7 @@ def parse_chapter(text: str, order: int = 0) -> Chapter:
     out = _code_lab_html(meta) + out if meta.get("code_lab_position") == "top" else out + _code_lab_html(meta)
     return Chapter(id=chapter_id, title=meta.get("title", chapter_id), order=order,
                    hours=float(meta.get("hours", 0) or 0), meta=meta, body_html=out,
-                   exercises=exercises, animations=animations)
+                   exercises=exercises, animations=animations, tutor_md=tutor_md)
 
 
 class Library:

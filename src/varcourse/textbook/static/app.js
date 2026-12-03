@@ -246,13 +246,205 @@
   }
 
   async function route() {
+    updateChatContext();
     const id = location.hash.replace(/^#\/?/, "");
     if (!id) renderHome(); else await renderChapter(id);
   }
 
+  const CHAT_KEY = "varcourse:chat";
+  const CHAT_OPEN_KEY = "varcourse:chat-open";
+  const chatMessages = [];
+  let pendingSelection = "";
+  let chatUserToggled = false;
+
+  function currentChapter() {
+    const id = location.hash.replace(/^#\/?/, "");
+    return state.chapters.find((c) => c.id === id) || null;
+  }
+
+  function updateChatContext() {
+    const label = $("#chat-context");
+    if (!label) return;
+    const ch = currentChapter();
+    label.textContent = ch ? ch.title : "Highlight a passage, then ask";
+  }
+
+  function chatOpenPreference() {
+    const saved = sessionStorage.getItem(CHAT_OPEN_KEY);
+    if (saved === "1" || saved === "0") return saved === "1";
+    return window.innerWidth > 1280;
+  }
+
+  function setChatOpen(open, persist) {
+    document.body.classList.toggle("chat-collapsed", !open);
+    if (persist) {
+      chatUserToggled = true;
+      try { sessionStorage.setItem(CHAT_OPEN_KEY, open ? "1" : "0"); } catch { /* ignore */ }
+    }
+  }
+
+  function loadChatMessages() {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(CHAT_KEY) || "[]");
+      if (Array.isArray(saved)) saved.forEach((m) => { if (m && (m.role === "user" || m.role === "assistant") && m.content) chatMessages.push(m); });
+    } catch { /* ignore */ }
+  }
+
+  function saveChatMessages() {
+    try { sessionStorage.setItem(CHAT_KEY, JSON.stringify(chatMessages.slice(-30))); } catch { /* ignore */ }
+  }
+
+  function renderChat() {
+    const log = $("#chat-log");
+    log.innerHTML = "";
+    if (!chatMessages.length) {
+      log.append(el("div", { class: "chat-empty" }, "Highlight a passage in the chapter and press “Ask about this”, or just type a question."));
+      return;
+    }
+    for (const m of chatMessages) {
+      const bubble = el("div", { class: `chat-msg ${m.role}` });
+      bubble.append(el("div", { class: "who" }, m.role === "user" ? "You" : "Tutor"));
+      if (m.selection) bubble.append(el("div", { class: "quote" }, m.selection.length > 280 ? m.selection.slice(0, 280) + "…" : m.selection));
+      if (m.pending) bubble.append(el("div", { class: "chat-empty" }, "Thinking…"));
+      else if (m.error) bubble.append(el("div", { class: "error-box" }, m.content));
+      else if (m.role === "assistant") bubble.append(el("div", { html: miniMarkdown(m.content) }));
+      else bubble.append(el("div", {}, m.content));
+      log.append(bubble);
+      if (m.role === "assistant" && !m.pending) typeset(bubble);
+    }
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function setQuote(text) {
+    pendingSelection = text || "";
+    const box = $("#chat-quote");
+    const label = $("#chat-quote-text");
+    if (!pendingSelection) { box.hidden = true; label.textContent = ""; return; }
+    label.textContent = pendingSelection.length > 280 ? pendingSelection.slice(0, 280) + "…" : pendingSelection;
+    box.hidden = false;
+  }
+
+  function readMainSelection() {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+    const node = sel.anchorNode;
+    const elNode = node && (node.nodeType === 1 ? node : node.parentElement);
+    if (!elNode || !elNode.closest("#main")) return null;
+    if (elNode.closest("textarea, input, select, #ask-pop")) return null;
+    const text = sel.toString().replace(/\s+\n/g, "\n").trim();
+    if (text.length < 2) return null;
+    return { text: text.slice(0, 6000), rect: sel.getRangeAt(0).getBoundingClientRect() };
+  }
+
+  function hideAskPop() { const pop = $("#ask-pop"); if (pop) pop.hidden = true; }
+
+  function refreshAskPop() {
+    const pop = $("#ask-pop");
+    const found = readMainSelection();
+    if (!found) { pop.hidden = true; return; }
+    pop.hidden = false;
+    pop.dataset.text = found.text;
+    const margin = 8;
+    const top = Math.min(window.innerHeight - 40, Math.max(8, found.rect.bottom + margin));
+    const left = Math.min(window.innerWidth - 140, Math.max(8, found.rect.left));
+    pop.style.top = `${top}px`;
+    pop.style.left = `${left}px`;
+  }
+
+  async function sendChat(question) {
+    const selection = pendingSelection;
+    const history = chatMessages.filter((m) => !m.pending && !m.error).slice(-12).map((m) => ({
+      role: m.role,
+      content: m.role === "user" && m.selection ? `About this passage:\n${m.selection}\n\n${m.content}` : m.content,
+    }));
+    chatMessages.push({ role: "user", content: question, selection });
+    const pending = { role: "assistant", content: "", pending: true };
+    chatMessages.push(pending);
+    setQuote("");
+    renderChat();
+    const send = $("#chat-send");
+    const input = $("#chat-input");
+    send.disabled = true;
+    input.disabled = true;
+    try {
+      const ch = currentChapter();
+      const res = await api("/api/chat", {
+        method: "POST",
+        body: JSON.stringify({
+          message: question,
+          selection,
+          chapter_id: ch ? ch.id : null,
+          history,
+        }),
+      });
+      pending.pending = false;
+      pending.content = res.reply || "";
+    } catch (e) {
+      pending.pending = false;
+      pending.error = true;
+      pending.content = e.message;
+    } finally {
+      send.disabled = false;
+      input.disabled = false;
+      saveChatMessages();
+      renderChat();
+      input.focus();
+    }
+  }
+
+  function initChat() {
+    loadChatMessages();
+    setChatOpen(chatOpenPreference(), false);
+    chatUserToggled = sessionStorage.getItem(CHAT_OPEN_KEY) != null;
+    renderChat();
+    updateChatContext();
+    $("#chat-collapse").addEventListener("click", () => setChatOpen(false, true));
+    $("#chat-reopen").addEventListener("click", () => { setChatOpen(true, true); $("#chat-input").focus(); });
+    $("#chat-quote-clear").addEventListener("click", () => setQuote(""));
+    $("#chat-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const input = $("#chat-input");
+      const q = input.value.trim();
+      if (!q) return;
+      input.value = "";
+      sendChat(q);
+    });
+    $("#chat-input").addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#chat-form").requestSubmit(); }
+    });
+    $("#ask-pop").addEventListener("mousedown", (e) => e.preventDefault());
+    $("#ask-pop").addEventListener("click", () => {
+      const text = $("#ask-pop").dataset.text || "";
+      if (!text) return;
+      setQuote(text);
+      hideAskPop();
+      window.getSelection().removeAllRanges();
+      setChatOpen(true, true);
+      $("#chat-input").focus();
+    });
+    document.addEventListener("mouseup", (e) => {
+      if (e.target.closest && e.target.closest("#ask-pop")) return;
+      setTimeout(refreshAskPop, 0);
+    });
+    document.addEventListener("keyup", (e) => {
+      if (e.key === "Shift" || e.key.startsWith("Arrow")) refreshAskPop();
+    });
+    document.addEventListener("scroll", hideAskPop, true);
+    window.addEventListener("resize", () => {
+      hideAskPop();
+      if (!chatUserToggled) setChatOpen(window.innerWidth > 1280, false);
+    });
+  }
+
   window.addEventListener("hashchange", route);
   window.addEventListener("DOMContentLoaded", async () => {
+    initChat();
     try { await loadSidebar(); } catch (e) { $("#main").innerHTML = `<div class="error-box">Could not reach the server: ${escapeHtml(e.message)}</div>`; return; }
+    updateChatContext();
+    if (state.status && !state.status.grader_configured && !chatMessages.length) {
+      $("#chat-log").innerHTML = "";
+      $("#chat-log").append(el("div", { class: "chat-empty" }, "Add ANTHROPIC_API_KEY to .env and restart the server to ask questions. Highlighting a passage still works once the key is set."));
+    }
     route();
   });
 })();
