@@ -5,6 +5,7 @@
   --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --mono: "SF Mono", Menlo, Consolas, monospace;
+  --chat-width: 720px;
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #17171a; --panel: #1f1f23; --ink: #e8e6e3; --muted: #9a98a0; --rule: #33323a;
@@ -15,7 +16,7 @@
 html, body { margin: 0; background: var(--bg); color: var(--ink); }
 body { font: 17px/1.65 var(--serif); }
 a { color: var(--accent); }
-.layout { display: grid; grid-template-columns: 290px minmax(0, 1fr) 340px; min-height: 100vh; }
+.layout { display: grid; grid-template-columns: 290px minmax(0, 1fr) var(--chat-width); min-height: 100vh; }
 .sidebar { background: var(--sidebar); border-right: 1px solid var(--rule); padding: 22px 18px; position: sticky;
   top: 0; height: 100vh; overflow-y: auto; font-family: var(--sans); font-size: 14px; }
 .brand { display: block; font-weight: 700; font-size: 18px; color: var(--ink); text-decoration: none; margin-bottom: 18px; }
@@ -29,7 +30,7 @@ a { color: var(--accent); }
 .toc .bar i { display: block; height: 100%; background: var(--good); }
 .status { margin-top: 22px; padding: 10px; border-radius: 8px; font-size: 12.5px; line-height: 1.45; background: var(--panel); border: 1px solid var(--rule); }
 .status.ok b { color: var(--good); } .status.missing b { color: var(--warn); }
-.main { padding: 44px 28px 120px; }
+.main { container-type: inline-size; padding: 44px 28px 120px; }
 .loading { color: var(--muted); font-family: var(--sans); }
 h1, h2, h3 { font-family: var(--sans); line-height: 1.25; }
 h1 { font-size: 32px; margin: 0 0 6px; }
@@ -122,6 +123,25 @@ details.history li { margin: 4px 0; }
    shorthand on a block cannot pin it to the left edge. Exercises run wider. */
 .main > * { max-width: 49rem; margin-left: auto; margin-right: auto; }
 .main > .exercise { max-width: min(84rem, 100%); }
+/* Display math may be wider than the reading column. The box spans the full
+   content area and stays centered on the column, so a long formula does not
+   scroll until it is wider than the page itself. */
+.main div.arithmatex {
+  width: 100cqw;
+  max-width: 100cqw;
+  margin-left: calc(50% - 50cqw);
+  margin-right: calc(50% - 50cqw);
+  overflow: visible;
+  text-align: center;
+}
+.main div.arithmatex .katex-display { display: flex; justify-content: center; }
+.main div.arithmatex .katex-display > .katex { display: inline-block; width: auto; max-width: none; }
+.exercise div.arithmatex, .chat div.arithmatex {
+  width: auto;
+  max-width: 100%;
+  margin-left: 0;
+  margin-right: 0;
+}
 
 /* Tutor chat */
 .chat { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; min-height: 0;
@@ -137,7 +157,8 @@ details.history li { margin: 4px 0; }
 .chat-msg .who { font-size: 11px; font-weight: 650; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
 .chat-msg .quote { font-size: 12.5px; color: var(--muted); border-left: 2px solid var(--accent); padding-left: 8px; margin: 0 0 6px; }
 .chat-msg p { margin: 4px 0; }
-.chat-msg .katex-display { overflow-x: auto; overflow-y: hidden; }
+.chat-msg .katex, .chat-msg .katex-display { white-space: nowrap; }
+.chat-msg .katex-display { display: block; overflow: visible; margin: 0.6em 0; }
 .chat-quote { display: flex; gap: 8px; align-items: flex-start; margin: 0 12px; padding: 8px 8px 8px 10px; border-left: 2px solid var(--accent);
   background: var(--panel); border-radius: 0 8px 8px 0; }
 .chat-quote[hidden] { display: none; }
@@ -154,7 +175,7 @@ body.chat-collapsed .chat { display: none; }
 body.chat-collapsed .chat-reopen { display: inline-flex; }
 @media (max-width: 1280px) {
   .layout { grid-template-columns: 290px minmax(0, 1fr); }
-  .chat { position: fixed; top: 0; right: 0; width: min(380px, 92vw); z-index: 30; box-shadow: -12px 0 32px rgba(0,0,0,.18); }
+  .chat { position: fixed; top: 0; right: 0; width: min(var(--chat-width), 92vw); z-index: 30; box-shadow: -12px 0 32px rgba(0,0,0,.18); }
 }
 @media (min-width: 1281px) {
   body.chat-collapsed .layout { grid-template-columns: 290px minmax(0, 1fr); }
